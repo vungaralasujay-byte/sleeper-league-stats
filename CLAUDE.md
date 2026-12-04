@@ -13,7 +13,7 @@ This is a portfolio project for internship applications (SWE and EE roles), so i
 ## How to work with me
 - Go one milestone at a time. Don't build ahead.
 - Explain what new code does in plain language, especially anything I haven't seen before (HTTP requests, JSON parsing, build tools).
-- For the two core algorithms (all-play rankings and optimal lineup), let me try writing them first. Give hints, then review my code. Don't just write them for me.
+- Claude wrote the two core algorithms (all-play rankings and optimal lineup) at my request. Explain them clearly enough that I can walk through them in an interview.
 - Ask before adding any new dependency.
 - Keep code simple over clever. Short methods, clear names, comments where the logic isn't obvious.
 - Commit after each milestone with a clear message.
@@ -55,12 +55,12 @@ This is a portfolio project for internship applications (SWE and EE roles), so i
 - For a given week: highest score, lowest score, biggest blowout, closest game
 - Done when: numbers match the Sleeper app for at least two past weeks
 
-### 3. All-play power rankings (I write the core logic)
+### 3. All-play power rankings
 - For each week, compare every team's score against every other team's score that week
 - Total up all-play wins/losses across the season and rank teams by all-play win %
 - Show actual record next to all-play record so you can see who's lucky or unlucky
 
-### 4. Points left on bench (I write the core logic)
+### 4. Points left on bench
 - For each team each week, build the best possible lineup from their roster using the league's `roster_positions` (handle FLEX and any other flex slots the league uses)
 - Points left on bench = optimal lineup points minus actual points
 - Season totals and the single worst week

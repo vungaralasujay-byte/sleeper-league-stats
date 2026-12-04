@@ -7,7 +7,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Prints the league's teams, a recap of one week, and all-play power rankings.
+ * Prints the league's teams, a recap of one week, all-play power rankings,
+ * and points left on the bench.
  *
  * Usage: mvn -q compile exec:java                      (most recent finished week)
  *        mvn -q compile exec:java -Dexec.args="5"      (week 5)
@@ -34,7 +35,24 @@ public class Main {
         printRecap(week, recap, teamNames);
         System.out.println();
 
-        printPowerRankings(fetchAllWeeks(client, league), rosters, teamNames);
+        List<List<Matchup>> allWeeks = fetchAllWeeks(client, league);
+        printPowerRankings(allWeeks, rosters, teamNames);
+        System.out.println();
+
+        OptimalLineup lineup = new OptimalLineup(league.getRosterPositions(),
+                PlayerPositions.load(client));
+        printBenchPoints(BenchPoints.compute(allWeeks, lineup), teamNames);
+    }
+
+    private static void printBenchPoints(List<BenchPoints> teams, Map<Integer, String> teamNames) {
+        System.out.println("=== Points left on bench (season) ===");
+        System.out.printf("%-40s %-9s %-9s %-9s %s%n",
+                "Team", "Optimal", "Actual", "Left", "Worst week");
+        for (BenchPoints t : teams) {
+            System.out.printf("%-40s %-9.2f %-9.2f %-9.2f Week %d (%.2f)%n",
+                    teamNames.get(t.getRosterId()), t.getOptimalTotal(), t.getActualTotal(),
+                    t.getPointsLeft(), t.getWorstWeek(), t.getWorstWeekLeft());
+        }
     }
 
     /** One list of matchups per finished week (index 0 = week 1). */

@@ -50,6 +50,11 @@ public class SleeperClient {
                 new TypeToken<List<Matchup>>() {}.getType());
     }
 
+    /** GET /players/nfl: every NFL player, as raw JSON text (about 15 MB). */
+    public String getAllPlayersJson() throws IOException, InterruptedException {
+        return get("/players/nfl");
+    }
+
     /** Sends a GET request and returns the response body as text. */
     private String get(String path) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(BASE_URL + path)).GET().build();
