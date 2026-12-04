@@ -20,6 +20,15 @@ public class League {
     @SerializedName("roster_positions")
     private List<String> rosterPositions;
 
+    // The JSON "settings" object is nested, so it gets its own small class.
+    private Settings settings;
+
+    /** The few fields we use from the league's "settings" object. */
+    private static class Settings {
+        @SerializedName("last_scored_leg")
+        private int lastScoredWeek;
+    }
+
     public String getName() {
         return name.trim(); // the league name in Sleeper has a trailing space
     }
@@ -34,5 +43,10 @@ public class League {
 
     public List<String> getRosterPositions() {
         return rosterPositions;
+    }
+
+    /** The most recent week with final scores (0 before the season starts). */
+    public int getLastScoredWeek() {
+        return settings.lastScoredWeek;
     }
 }

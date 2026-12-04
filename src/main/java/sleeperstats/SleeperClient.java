@@ -44,6 +44,12 @@ public class SleeperClient {
                 new TypeToken<List<Roster>>() {}.getType());
     }
 
+    /** GET /league/{id}/matchups/{week}: every team's score for that week. */
+    public List<Matchup> getMatchups(int week) throws IOException, InterruptedException {
+        return gson.fromJson(get("/league/" + leagueId + "/matchups/" + week),
+                new TypeToken<List<Matchup>>() {}.getType());
+    }
+
     /** Sends a GET request and returns the response body as text. */
     private String get(String path) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(BASE_URL + path)).GET().build();
