@@ -4,7 +4,7 @@ A Java program that pulls my fantasy football league's data from the [Sleeper AP
 
 **Live site:** https://vungaralasujay-byte.github.io/sleeper-league-stats/
 
-![Power rankings page](images/power-rankings.png)
+![Overview page](images/overview.png)
 
 ## What it does
 

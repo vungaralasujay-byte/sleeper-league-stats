@@ -1,24 +1,28 @@
 package sleeperstats;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Builds one HTML page piece by piece, then wraps it in the shared layout
- * (header, navigation menu, footer). Methods return "this" so calls can be chained:
- * page.heading("Week 1").paragraph("...").
+ * (frosted navigation bar, page heading, footer). Methods return "this" so
+ * calls can be chained: page.intro("...").table(...).
  */
 public class HtmlPage {
     /** File name and menu label for every page, in menu order. */
     static final String[][] NAV = {
-            {"index.html", "Home"},
-            {"recaps.html", "Weekly recaps"},
-            {"power-rankings.html", "Power rankings"},
-            {"bench.html", "Bench points"},
+            {"index.html", "Overview"},
+            {"recaps.html", "Recaps"},
+            {"power-rankings.html", "Rankings"},
+            {"bench.html", "Bench"},
             {"trades.html", "Trades"},
     };
 
     private final String fileName;
     private final String title;
+    private String eyebrow;
+    private String intro;
+    private boolean showHeading = true;
     private final StringBuilder body = new StringBuilder();
 
     public HtmlPage(String fileName, String title) {
@@ -30,13 +34,21 @@ public class HtmlPage {
         return fileName;
     }
 
-    public HtmlPage heading(String text) {
-        body.append("<h2>").append(escape(text)).append("</h2>\n");
+    /** Small line of text shown above the page title, e.g. "Through week 12". */
+    public HtmlPage eyebrow(String text) {
+        this.eyebrow = text;
         return this;
     }
 
-    public HtmlPage paragraph(String text) {
-        body.append("<p>").append(escape(text)).append("</p>\n");
+    /** One short paragraph shown under the page title. */
+    public HtmlPage intro(String text) {
+        this.intro = text;
+        return this;
+    }
+
+    /** For pages (like the overview) that draw their own heading. */
+    public HtmlPage hideHeading() {
+        this.showHeading = false;
         return this;
     }
 
@@ -47,53 +59,93 @@ public class HtmlPage {
     }
 
     /**
-     * A table. Every header and cell is escaped. Numbers stay on one line;
-     * the "Team" column is allowed to wrap so the table fits on a phone.
+     * A table inside a panel. Every header and cell is escaped.
+     * The "Team" column may wrap so the table fits on a phone; the "Rank"
+     * column is muted; every other column is a number and is right-aligned.
      */
     public HtmlPage table(List<String> headers, List<List<String>> rows) {
-        int teamColumn = headers.indexOf("Team"); // -1 if there is no Team column
+        return table(headers, rows, Set.of());
+    }
 
-        // The wrapper div lets a wide table scroll sideways if it still doesn't fit.
-        body.append("<div class=\"table-wrap\"><table>\n<tr>");
+    /** Same as above, but the columns named in hideOnPhone are hidden on small screens. */
+    public HtmlPage table(List<String> headers, List<List<String>> rows, Set<String> hideOnPhone) {
+        body.append("<div class=\"panel table-wrap\"><table>\n<thead><tr>");
         for (String header : headers) {
-            body.append("<th>").append(escape(header)).append("</th>");
+            body.append("<th class=\"").append(cellClass(header, hideOnPhone)).append("\">")
+                    .append(escape(header)).append("</th>");
         }
-        body.append("</tr>\n");
+        body.append("</tr></thead>\n<tbody>\n");
         for (List<String> row : rows) {
             body.append("<tr>");
             for (int i = 0; i < row.size(); i++) {
-                body.append(i == teamColumn ? "<td class=\"team\">" : "<td>")
+                body.append("<td class=\"").append(cellClass(headers.get(i), hideOnPhone)).append("\">")
                         .append(escape(row.get(i))).append("</td>");
             }
             body.append("</tr>\n");
         }
-        body.append("</table></div>\n");
+        body.append("</tbody></table></div>\n");
         return this;
+    }
+
+    private static String cellClass(String header, Set<String> hideOnPhone) {
+        String cls = columnClass(header);
+        return hideOnPhone.contains(header) ? cls + " wide-only" : cls;
+    }
+
+    private static String columnClass(String header) {
+        switch (header) {
+            case "Team":
+                return "team";
+            case "Rank":
+                return "rank";
+            default:
+                return "num";
+        }
     }
 
     /** The complete HTML document for this page. */
     public String render(String leagueName, String lastUpdated) {
-        return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
-                + "<meta charset=\"utf-8\">\n"
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
+                .append("<meta charset=\"utf-8\">\n")
                 // Without this line, phones zoom out and show a tiny desktop-width page.
-                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-                + "<title>" + escape(title + " | " + leagueName) + "</title>\n"
-                + "<link rel=\"stylesheet\" href=\"style.css\">\n"
-                + "</head>\n<body>\n"
-                + "<header><h1>" + escape(leagueName) + "</h1>\n" + navMenu() + "</header>\n"
-                + "<main>\n<h1 class=\"page-title\">" + escape(title) + "</h1>\n" + body + "</main>\n"
-                + "<footer>Last updated " + escape(lastUpdated) + ". Data from the Sleeper API.</footer>\n"
-                + "</body>\n</html>\n";
+                .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+                // Lets the browser use its own light or dark controls to match the page.
+                .append("<meta name=\"color-scheme\" content=\"light dark\">\n")
+                .append("<title>").append(escape(title + " · " + leagueName)).append("</title>\n")
+                .append("<link rel=\"stylesheet\" href=\"style.css\">\n")
+                .append("</head>\n<body>\n")
+                .append("<header class=\"bar\"><div class=\"bar-inner\">")
+                .append("<a class=\"brand\" href=\"index.html\">").append(escape(leagueName)).append("</a>")
+                .append(navMenu())
+                .append("</div></header>\n<main>\n");
+
+        if (showHeading) {
+            html.append("<section class=\"page-head\">");
+            if (eyebrow != null) {
+                html.append("<p class=\"eyebrow\">").append(escape(eyebrow)).append("</p>");
+            }
+            html.append("<h1>").append(escape(title)).append("</h1>");
+            if (intro != null) {
+                html.append("<p class=\"lede\">").append(escape(intro)).append("</p>");
+            }
+            html.append("</section>\n");
+        }
+
+        html.append(body)
+                .append("</main>\n<footer>Updated ").append(escape(lastUpdated))
+                .append(" · Data from the Sleeper API</footer>\n</body>\n</html>\n");
+        return html.toString();
     }
 
     private String navMenu() {
         StringBuilder nav = new StringBuilder("<nav>");
         for (String[] link : NAV) {
-            String current = link[0].equals(fileName) ? " class=\"current\"" : "";
+            String current = link[0].equals(fileName) ? " aria-current=\"page\"" : "";
             nav.append("<a href=\"").append(link[0]).append("\"").append(current).append(">")
                     .append(link[1]).append("</a>");
         }
-        return nav.append("</nav>\n").toString();
+        return nav.append("</nav>").toString();
     }
 
     /**

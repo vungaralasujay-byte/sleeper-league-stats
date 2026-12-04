@@ -12,29 +12,38 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Turns the league's stats into a small static website (plain HTML + CSS files). */
 public class SiteGenerator {
     private final League league;
     private final Map<Integer, String> teamNames;
-    private final List<Roster> rosters;
     private final List<List<Matchup>> weeks; // index 0 = week 1, finished weeks only
-    private final List<BenchPoints> bench;
-    private final List<Transaction> trades;
+    private final List<BenchPoints> bench;   // most points left on bench first
+    private final List<Transaction> trades;  // oldest first
     private final TradeTracker tracker;
     private final Players players;
+
+    // Worked out once here because both the overview and the rankings page use them.
+    private final Map<Integer, WinLoss> allPlay;
+    private final Map<Integer, WinLoss> actual = new HashMap<>();
+    private final List<Integer> ranking;
 
     public SiteGenerator(League league, Map<Integer, String> teamNames, List<Roster> rosters,
                          List<List<Matchup>> weeks, List<BenchPoints> bench,
                          List<Transaction> trades, Players players) {
         this.league = league;
         this.teamNames = teamNames;
-        this.rosters = rosters;
         this.weeks = weeks;
         this.bench = bench;
         this.trades = trades;
         this.tracker = new TradeTracker(weeks);
         this.players = players;
+        this.allPlay = AllPlay.computeRecords(weeks);
+        this.ranking = AllPlay.rank(allPlay);
+        for (Roster roster : rosters) {
+            actual.put(roster.getRosterId(), roster.getRecord());
+        }
     }
 
     /** Writes every page plus style.css into the given folder. */
@@ -43,7 +52,7 @@ public class SiteGenerator {
         String updated = ZonedDateTime.now(ZoneId.of("America/Los_Angeles"))
                 .format(DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a z"));
 
-        List<HtmlPage> pages = List.of(homePage(), recapsPage(), powerRankingsPage(),
+        List<HtmlPage> pages = List.of(overviewPage(), recapsPage(), powerRankingsPage(),
                 benchPage(), tradesPage());
         for (HtmlPage page : pages) {
             Files.writeString(folder.resolve(page.getFileName()),
@@ -59,145 +68,213 @@ public class SiteGenerator {
         Files.writeString(folder.resolve(".nojekyll"), "");
     }
 
-    private HtmlPage homePage() {
-        HtmlPage page = new HtmlPage("index.html", "Season " + league.getSeason());
-        page.paragraph(league.getTotalRosters() + "-team PPR league. Stats through week "
-                + weeks.size() + ".");
+    // ---------- Overview (bento grid) ----------
 
-        StringBuilder links = new StringBuilder("<div class=\"links\">");
-        links.append(linkCard("recaps.html", "Weekly recaps",
-                "Highest and lowest scores, biggest blowout and closest game every week."));
-        links.append(linkCard("power-rankings.html", "Power rankings",
-                "Your record if you played every team every week. Who's lucky, who's not."));
-        links.append(linkCard("bench.html", "Bench points",
-                "Points left on the bench compared with the best possible lineup."));
-        links.append(linkCard("trades.html", "Trades",
-                "Every trade and how many points each side got out of it."));
-        page.raw(links.append("</div>").toString());
-
+    private HtmlPage overviewPage() {
+        HtmlPage page = new HtmlPage("index.html", "Overview").hideHeading();
         int lastWeek = weeks.size();
-        page.heading("Week " + lastWeek + " at a glance");
-        page.raw(recapCard(lastWeek, new WeeklyRecap(weeks.get(lastWeek - 1))));
-        return page;
+
+        StringBuilder grid = new StringBuilder("<section class=\"bento\">");
+        grid.append("<div class=\"tile hero span-6\">")
+                .append("<p class=\"eyebrow\">Season ").append(escape(league.getSeason()))
+                .append(" · Through week ").append(lastWeek).append("</p>")
+                .append("<h1>").append(escape(league.getName())).append("</h1>")
+                .append("<p class=\"lede\">").append(league.getTotalRosters())
+                .append("-team PPR league. Every score, ranking and trade, in one place.</p>")
+                .append("</div>");
+
+        int leader = ranking.get(0);
+        grid.append(tile("span-3", "power-rankings.html", "Power rankings", name(leader),
+                allPlay.get(leader) + " all-play · " + pct(allPlay.get(leader).getWinPct()) + " win rate",
+                "See rankings"));
+
+        Matchup top = new WeeklyRecap(weeks.get(lastWeek - 1)).getHighest();
+        grid.append(tile("span-3", "recaps.html", "Week " + lastWeek + " high score",
+                pts(top.getScore()), name(top.getRosterId()), "All recaps"));
+
+        int luckiest = mostLucky();
+        grid.append(tile("span-2", "power-rankings.html", "Luckiest team", name(luckiest),
+                signed(luck(luckiest)) + " above its all-play win rate", "How luck works"));
+
+        BenchPoints worst = bench.get(0);
+        grid.append(tile("span-2", "bench.html", "Most left on bench",
+                pts(worst.getPointsLeft()), name(worst.getRosterId()), "Bench points"));
+
+        String latest = trades.isEmpty() ? "None yet"
+                : "Latest in week " + trades.get(trades.size() - 1).getWeek();
+        grid.append(tile("span-2", "trades.html", "Trades", String.valueOf(trades.size()),
+                latest, "All trades"));
+
+        return page.raw(grid.append("</section>").toString());
     }
 
-    private static String linkCard(String href, String title, String description) {
-        return "<a href=\"" + href + "\"><div class=\"card\"><h3>" + HtmlPage.escape(title)
-                + "</h3><span class=\"muted\">" + HtmlPage.escape(description)
-                + "</span></div></a>";
+    /** One clickable bento tile. All text is escaped. */
+    private static String tile(String span, String href, String label, String value,
+                               String sub, String action) {
+        return "<a class=\"tile " + span + "\" href=\"" + href + "\">"
+                + "<span class=\"label\">" + escape(label) + "</span>"
+                + "<span class=\"value\">" + escape(value) + "</span>"
+                + "<span class=\"sub\">" + escape(sub) + "</span>"
+                + "<span class=\"action\">" + escape(action) + "</span></a>";
     }
+
+    /** Actual win % minus all-play win %. Positive = winning more than the scores deserve. */
+    private double luck(int rosterId) {
+        return actual.get(rosterId).getWinPct() - allPlay.get(rosterId).getWinPct();
+    }
+
+    /** The team whose real record beats its all-play record by the most. */
+    private int mostLucky() {
+        int best = ranking.get(0);
+        for (int rosterId : ranking) {
+            if (luck(rosterId) > luck(best)) {
+                best = rosterId;
+            }
+        }
+        return best;
+    }
+
+    // ---------- Weekly recaps ----------
 
     private HtmlPage recapsPage() {
-        HtmlPage page = new HtmlPage("recaps.html", "Weekly recaps");
+        HtmlPage page = new HtmlPage("recaps.html", "Weekly recaps")
+                .eyebrow("Weeks 1–" + weeks.size())
+                .intro("The high, the low, the biggest blowout and the closest finish of every week.");
+
+        StringBuilder cards = new StringBuilder("<section class=\"cards\">");
         for (int week = weeks.size(); week >= 1; week--) { // newest week first
-            page.raw(recapCard(week, new WeeklyRecap(weeks.get(week - 1))));
+            cards.append(recapCard(week, new WeeklyRecap(weeks.get(week - 1))));
         }
-        return page;
+        return page.raw(cards.append("</section>").toString());
     }
 
     private String recapCard(int week, WeeklyRecap recap) {
         Matchup high = recap.getHighest();
         Matchup low = recap.getLowest();
-        return "<div class=\"card\"><h3>Week " + week + "</h3><ul>"
-                + item("Highest score", name(high) + ", " + pts(high.getScore()))
-                + item("Lowest score", name(low) + ", " + pts(low.getScore()))
-                + item("Biggest blowout", gameText(recap.getBlowout()))
-                + item("Closest game", gameText(recap.getClosest()))
-                + "</ul></div>";
+        Game blowout = recap.getBlowout();
+        Game closest = recap.getClosest();
+        return "<article class=\"panel card\"><h2>Week " + week + "</h2><dl>"
+                + statRow("High score", name(high.getRosterId()), pts(high.getScore()))
+                + statRow("Low score", name(low.getRosterId()), pts(low.getScore()))
+                + statRow("Biggest blowout", matchupText(blowout), "+" + pts(blowout.getMargin()))
+                + statRow("Closest game", matchupText(closest), "+" + pts(closest.getMargin()))
+                + "</dl></article>";
     }
 
-    private String gameText(Game g) {
-        return name(g.getWinner()) + " beat " + name(g.getLoser()) + ", "
-                + pts(g.getWinner().getScore()) + " to " + pts(g.getLoser().getScore())
-                + " (by " + pts(g.getMargin()) + ")";
+    private String matchupText(Game g) {
+        return name(g.getWinner().getRosterId()) + " over " + name(g.getLoser().getRosterId());
     }
 
-    private static String item(String label, String text) {
-        return "<li><strong>" + HtmlPage.escape(label) + ":</strong> " + HtmlPage.escape(text) + "</li>";
+    /** A label, a description and a number on the right. All text is escaped. */
+    private static String statRow(String label, String text, String number) {
+        return "<div class=\"stat\"><dt>" + escape(label) + "</dt>"
+                + "<dd><span>" + escape(text) + "</span><span class=\"figure\">"
+                + escape(number) + "</span></dd></div>";
     }
+
+    // ---------- Power rankings ----------
 
     private HtmlPage powerRankingsPage() {
-        HtmlPage page = new HtmlPage("power-rankings.html", "All-play power rankings");
-        page.paragraph("Each week, every team is compared with every other team's score that week. "
-                + "Luck = actual win % minus all-play win %. Positive means a team has won more "
-                + "than its scores deserve.");
-
-        Map<Integer, WinLoss> allPlay = AllPlay.computeRecords(weeks);
-        Map<Integer, WinLoss> actual = new HashMap<>();
-        for (Roster roster : rosters) {
-            actual.put(roster.getRosterId(), roster.getRecord());
-        }
+        HtmlPage page = new HtmlPage("power-rankings.html", "Power rankings")
+                .eyebrow("All-play · Weeks 1–" + weeks.size())
+                .intro("Every team is compared with every other team's score each week. "
+                        + "Luck is actual win rate minus all-play win rate: above zero means "
+                        + "a team has won more than its scores deserve.");
 
         List<List<String>> rows = new ArrayList<>();
         int rank = 1;
-        for (int rosterId : AllPlay.rank(allPlay)) {
+        for (int rosterId : ranking) {
             WinLoss ap = allPlay.get(rosterId);
-            WinLoss real = actual.get(rosterId);
-            rows.add(List.of(String.valueOf(rank++), teamNames.get(rosterId), ap.toString(),
-                    String.format("%.3f", ap.getWinPct()), real.toString(),
-                    String.format("%+.3f", real.getWinPct() - ap.getWinPct())));
+            rows.add(List.of(String.valueOf(rank++), name(rosterId), ap.toString(),
+                    pct(ap.getWinPct()), actual.get(rosterId).toString(), signed(luck(rosterId))));
         }
-        page.table(List.of("Rank", "Team", "All-play", "Win %", "Actual", "Luck"), rows);
-        return page;
+        return page.table(List.of("Rank", "Team", "All-play", "Win %", "Actual", "Luck"), rows,
+                Set.of("All-play"));
     }
 
+    // ---------- Bench points ----------
+
     private HtmlPage benchPage() {
-        HtmlPage page = new HtmlPage("bench.html", "Points left on bench");
-        page.paragraph("Optimal = the best lineup each team could have started every week. "
-                + "Left on bench = optimal minus what they actually scored.");
+        HtmlPage page = new HtmlPage("bench.html", "Bench points")
+                .eyebrow("Season to date")
+                .intro("Optimal is the best lineup each team could have started every week. "
+                        + "Left on bench is optimal minus what they actually scored.");
 
         List<List<String>> rows = new ArrayList<>();
         for (BenchPoints t : bench) {
-            rows.add(List.of(teamNames.get(t.getRosterId()), pts(t.getOptimalTotal()),
+            rows.add(List.of(name(t.getRosterId()), pts(t.getOptimalTotal()),
                     pts(t.getActualTotal()), pts(t.getPointsLeft()),
-                    "Week " + t.getWorstWeek() + " (" + pts(t.getWorstWeekLeft()) + ")"));
+                    "Wk " + t.getWorstWeek() + " · " + pts(t.getWorstWeekLeft())));
         }
-        page.table(List.of("Team", "Optimal", "Actual", "Left on bench", "Worst week"), rows);
-        return page;
+        return page.table(List.of("Team", "Optimal", "Actual", "Left on bench", "Worst week"), rows,
+                Set.of("Optimal", "Actual"));
     }
 
-    private HtmlPage tradesPage() {
-        HtmlPage page = new HtmlPage("trades.html", "Trades");
-        page.paragraph(trades.size() + " trades this season, newest first. Points = what each "
-                + "player scored in his new team's starting lineup since the trade.");
+    // ---------- Trades ----------
 
+    private HtmlPage tradesPage() {
+        HtmlPage page = new HtmlPage("trades.html", "Trades")
+                .eyebrow(trades.size() + " this season")
+                .intro("Newest first. Points are what each player scored in his new team's "
+                        + "starting lineup since the trade.");
+
+        StringBuilder list = new StringBuilder("<section class=\"stack\">");
         for (int i = trades.size() - 1; i >= 0; i--) {
-            page.raw(tradeCard(trades.get(i)));
+            list.append(tradeCard(trades.get(i)));
         }
-        return page;
+        return page.raw(list.append("</section>").toString());
     }
 
     private String tradeCard(Transaction trade) {
-        StringBuilder card = new StringBuilder("<div class=\"card\"><h3>Week ")
+        StringBuilder card = new StringBuilder("<article class=\"panel card\"><h2>Week ")
                 .append(trade.getWeek());
         if (trade.getWeek() > weeks.size()) {
-            card.append(" <span class=\"muted\">(no games scored yet)</span>");
+            card.append(" <span class=\"tag\">Not yet scored</span>");
         }
-        card.append("</h3>");
+        card.append("</h2><div class=\"sides\">");
+
         for (int rosterId : trade.getRosterIds()) {
             List<String> received = trade.playersAddedTo(rosterId);
             double total = tracker.pointsForTeam(received, rosterId, trade.getWeek());
-            card.append("<strong>").append(HtmlPage.escape(teamNames.get(rosterId)))
-                    .append("</strong> got <span class=\"muted\">(").append(pts(total))
-                    .append(" pts)</span><ul>");
+            card.append("<div class=\"side\"><p class=\"side-team\">").append(escape(name(rosterId)))
+                    .append("</p><p class=\"side-total\">").append(pts(total))
+                    .append("<span> pts</span></p><ul>");
             if (received.isEmpty()) {
-                card.append("<li>Nothing</li>");
+                card.append("<li><span>Nothing</span></li>");
             }
             for (String playerId : received) {
-                card.append("<li>").append(HtmlPage.escape(players.nameOf(playerId))).append(", ")
+                card.append("<li><span>").append(escape(players.nameOf(playerId)))
+                        .append("</span><span class=\"figure\">")
                         .append(pts(tracker.pointsForTeam(playerId, rosterId, trade.getWeek())))
-                        .append("</li>");
+                        .append("</span></li>");
             }
-            card.append("</ul>");
+            card.append("</ul></div>");
         }
-        return card.append("</div>").toString();
+        return card.append("</div></article>").toString();
     }
 
-    private String name(Matchup m) {
-        return teamNames.get(m.getRosterId());
+    // ---------- Small helpers ----------
+
+    private String name(int rosterId) {
+        return teamNames.get(rosterId);
+    }
+
+    private static String escape(String text) {
+        return HtmlPage.escape(text);
     }
 
     private static String pts(double points) {
         return String.format("%.2f", points);
+    }
+
+    /** Win rate in baseball style: .745 */
+    private static String pct(double winPct) {
+        return String.format("%.3f", winPct).replaceFirst("^0", "");
+    }
+
+    /** Always shows the sign, baseball style: +.139 or −.213 */
+    private static String signed(double value) {
+        String digits = String.format("%.3f", Math.abs(value)).replaceFirst("^0", "");
+        return (value < 0 ? "−" : "+") + digits; // − is a real minus sign
     }
 }
