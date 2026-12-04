@@ -1,12 +1,13 @@
 package sleeperstats;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Prints the league's teams and a recap of one week.
+ * Prints the league's teams, a recap of one week, and all-play power rankings.
  *
  * Usage: mvn -q compile exec:java                      (most recent finished week)
  *        mvn -q compile exec:java -Dexec.args="5"      (week 5)
@@ -17,7 +18,8 @@ public class Main {
         SleeperClient client = new SleeperClient(config.getLeagueId());
 
         League league = client.getLeague();
-        Map<Integer, String> teamNames = buildTeamNames(client.getUsers(), client.getRosters());
+        List<Roster> rosters = client.getRosters();
+        Map<Integer, String> teamNames = buildTeamNames(client.getUsers(), rosters);
 
         System.out.println(league.getName() + " (" + league.getSeason() + ", "
                 + league.getTotalRosters() + " teams)");
@@ -30,6 +32,41 @@ public class Main {
         int week = chooseWeek(args, league);
         WeeklyRecap recap = new WeeklyRecap(client.getMatchups(week));
         printRecap(week, recap, teamNames);
+        System.out.println();
+
+        printPowerRankings(fetchAllWeeks(client, league), rosters, teamNames);
+    }
+
+    /** One list of matchups per finished week (index 0 = week 1). */
+    private static List<List<Matchup>> fetchAllWeeks(SleeperClient client, League league)
+            throws Exception {
+        List<List<Matchup>> weeks = new ArrayList<>();
+        for (int week = 1; week <= league.getLastScoredWeek(); week++) {
+            weeks.add(client.getMatchups(week));
+        }
+        return weeks;
+    }
+
+    private static void printPowerRankings(List<List<Matchup>> weeks, List<Roster> rosters,
+                                           Map<Integer, String> teamNames) {
+        Map<Integer, WinLoss> allPlay = AllPlay.computeRecords(weeks);
+        Map<Integer, WinLoss> actual = new HashMap<>();
+        for (Roster roster : rosters) {
+            actual.put(roster.getRosterId(), roster.getRecord());
+        }
+
+        System.out.println("=== All-play power rankings (weeks 1-" + weeks.size() + ") ===");
+        System.out.printf("%-4s %-40s %-10s %-6s %-8s %s%n",
+                "Rank", "Team", "All-play", "Pct", "Actual", "Luck");
+        int rank = 1;
+        for (int rosterId : AllPlay.rank(allPlay)) {
+            WinLoss ap = allPlay.get(rosterId);
+            WinLoss real = actual.get(rosterId);
+            // Luck: how much better (+) or worse (-) the real record is than the scores deserve.
+            double luck = real.getWinPct() - ap.getWinPct();
+            System.out.printf("%-4d %-40s %-10s %-6.3f %-8s %+.3f%n",
+                    rank++, teamNames.get(rosterId), ap, ap.getWinPct(), real, luck);
+        }
     }
 
     /**
