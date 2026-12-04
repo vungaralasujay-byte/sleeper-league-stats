@@ -1,0 +1,11 @@
+# Maven build output (compiled .class files). Regenerated on every build.
+target/
+
+# Cached API data (e.g. the big players file). Re-downloaded when missing.
+cache/
+
+# Editor / OS clutter
+.idea/
+*.iml
+.vscode/
+.DS_Store
