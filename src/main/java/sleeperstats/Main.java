@@ -53,16 +53,15 @@ public class Main {
         return names;
     }
 
-    /** "displayName (Team Name)", or just the display name if there's no team name. */
+    /**
+     * The owner's Sleeper display name. Custom team names are left out on purpose:
+     * the site is public, and display names are more stable and easier to read.
+     */
     private static String describe(User owner) {
         if (owner == null) {
             return "(no owner)"; // an orphaned team nobody controls
         }
-        String teamName = owner.getTeamName();
-        if (teamName == null || teamName.isBlank()) {
-            return owner.getDisplayName();
-        }
-        return owner.getDisplayName() + " (" + teamName + ")";
+        return owner.getDisplayName();
     }
 
     /** One list of matchups per finished week (index 0 = week 1). */
