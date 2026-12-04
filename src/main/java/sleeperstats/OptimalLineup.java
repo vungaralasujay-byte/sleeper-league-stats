@@ -23,9 +23,9 @@ import java.util.Set;
  */
 public class OptimalLineup {
     private final List<String> startingSlots;
-    private final PlayerPositions positions;
+    private final Players positions;
 
-    public OptimalLineup(List<String> rosterPositions, PlayerPositions positions) {
+    public OptimalLineup(List<String> rosterPositions, Players positions) {
         this.positions = positions;
         this.startingSlots = new ArrayList<>();
         for (String slot : rosterPositions) {

@@ -27,6 +27,10 @@ public class League {
     private static class Settings {
         @SerializedName("last_scored_leg")
         private int lastScoredWeek;
+
+        // "leg" is Sleeper's word for week.
+        @SerializedName("leg")
+        private int currentWeek;
     }
 
     public String getName() {
@@ -48,5 +52,10 @@ public class League {
     /** The most recent week with final scores (0 before the season starts). */
     public int getLastScoredWeek() {
         return settings.lastScoredWeek;
+    }
+
+    /** The week in progress (can be past the last scored week). */
+    public int getCurrentWeek() {
+        return settings.currentWeek;
     }
 }

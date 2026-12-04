@@ -50,6 +50,12 @@ public class SleeperClient {
                 new TypeToken<List<Matchup>>() {}.getType());
     }
 
+    /** GET /league/{id}/transactions/{week}: trades, waivers and pickups that week. */
+    public List<Transaction> getTransactions(int week) throws IOException, InterruptedException {
+        return gson.fromJson(get("/league/" + leagueId + "/transactions/" + week),
+                new TypeToken<List<Transaction>>() {}.getType());
+    }
+
     /** GET /players/nfl: every NFL player, as raw JSON text (about 15 MB). */
     public String getAllPlayersJson() throws IOException, InterruptedException {
         return get("/players/nfl");

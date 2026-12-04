@@ -30,6 +30,14 @@ public class Matchup {
     @SerializedName("players_points")
     private Map<String, Double> playersPoints;
 
+    // Player ids in the lineup the manager actually set.
+    private List<String> starters;
+
+    /** True if this player was in the starting lineup this week. */
+    public boolean started(String playerId) {
+        return starters.contains(playerId);
+    }
+
     public List<String> getPlayers() {
         return players;
     }

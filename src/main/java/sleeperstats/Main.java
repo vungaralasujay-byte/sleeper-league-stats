@@ -1,6 +1,7 @@
 package sleeperstats;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +9,7 @@ import java.util.TreeMap;
 
 /**
  * Prints the league's teams, a recap of one week, all-play power rankings,
- * and points left on the bench.
+ * points left on the bench, and every trade.
  *
  * Usage: mvn -q compile exec:java                      (most recent finished week)
  *        mvn -q compile exec:java -Dexec.args="5"      (week 5)
@@ -39,9 +40,54 @@ public class Main {
         printPowerRankings(allWeeks, rosters, teamNames);
         System.out.println();
 
-        OptimalLineup lineup = new OptimalLineup(league.getRosterPositions(),
-                PlayerPositions.load(client));
+        Players players = Players.load(client);
+        OptimalLineup lineup = new OptimalLineup(league.getRosterPositions(), players);
         printBenchPoints(BenchPoints.compute(allWeeks, lineup), teamNames);
+        System.out.println();
+
+        printTrades(fetchTrades(client, league), new TradeTracker(allWeeks), players, teamNames);
+    }
+
+    /** Every completed trade this season, oldest first. */
+    private static List<Transaction> fetchTrades(SleeperClient client, League league)
+            throws Exception {
+        List<Transaction> trades = new ArrayList<>();
+        for (int week = 1; week <= league.getCurrentWeek(); week++) {
+            for (Transaction t : client.getTransactions(week)) {
+                if (t.isCompletedTrade()) {
+                    trades.add(t);
+                }
+            }
+        }
+        trades.sort(Comparator.comparingLong(Transaction::getCreated));
+        return trades;
+    }
+
+    private static void printTrades(List<Transaction> trades, TradeTracker tracker,
+                                    Players players, Map<Integer, String> teamNames) {
+        System.out.println("=== Trades (" + trades.size() + ") ===");
+        System.out.println("Points = what each player scored in his new team's starting lineup since the trade.");
+        for (Transaction trade : trades) {
+            System.out.println();
+            List<String> sides = new ArrayList<>();
+            for (int rosterId : trade.getRosterIds()) {
+                sides.add(teamNames.get(rosterId));
+            }
+            System.out.println("Week " + trade.getWeek() + ": " + String.join("  <->  ", sides));
+
+            for (int rosterId : trade.getRosterIds()) {
+                List<String> received = trade.playersAddedTo(rosterId);
+                double total = tracker.pointsForTeam(received, rosterId, trade.getWeek());
+                System.out.printf("  %s got (%.2f pts):%n", teamNames.get(rosterId), total);
+                if (received.isEmpty()) {
+                    System.out.println("    (nothing)");
+                }
+                for (String playerId : received) {
+                    System.out.printf("    %-28s %.2f%n", players.nameOf(playerId),
+                            tracker.pointsForTeam(playerId, rosterId, trade.getWeek()));
+                }
+            }
+        }
     }
 
     private static void printBenchPoints(List<BenchPoints> teams, Map<Integer, String> teamNames) {
